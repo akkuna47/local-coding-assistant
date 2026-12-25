@@ -7,6 +7,8 @@ A free coding assistant that runs on your own computer with [Ollama](https://oll
 | **Web page** (`web/`) | A static chat page (hosted on Vercel) that talks to the Ollama on *your* laptop. Prompts never leave your machine. | Quick chat, download generated files |
 | **CLI agent** (`coder.py`) | Python script (standard library only). Writes code, saves files, opens them in VS Code, writes tests and auto-fixes failures (`/test`). | Full workflow, fully offline |
 
+**Live web page:** https://coding-assistant-taupe.vercel.app (needs Ollama on your own laptop, see below)
+
 ## Quick start (any laptop)
 
 1. Install Ollama from https://ollama.com and start it.
@@ -33,7 +35,7 @@ archive/oracle-cloud/ earlier plan: host everything on an Oracle Cloud VM (not u
 ```
 
 ## Deploying the web page
-The `web/` folder is the whole site (no build step). On Vercel: import this repo, set **Root Directory** to `web`, framework **Other**, and deploy. Vercel's free Hobby plan is non-commercial; check its terms before company-wide use.
+The `web/` folder is the whole site (no build step). It is deployed from this repo on Vercel at the address above; pushes to `main` redeploy it. To deploy your own copy, on Vercel: import this repo, set **Root Directory** to `web`, framework **Other**, and deploy. Vercel's free Hobby plan is non-commercial; check its terms before company-wide use.
 
 ## Notes
 - AI-generated code must be reviewed before use.

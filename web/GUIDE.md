@@ -10,9 +10,9 @@ The page is static (hosted on Vercel or any static host). All AI work happens in
    ollama pull qwen2.5-coder:7b
    ```
    Optional for harder tasks (16 GB+ RAM): `ollama pull qwen2.5-coder:14b`
-3. Allow the page to talk to Ollama (replace the URL with the real page address, no trailing slash):
-   - **Windows (PowerShell):** `setx OLLAMA_ORIGINS "https://YOUR-APP.vercel.app"`
-   - **Mac (Terminal):** `launchctl setenv OLLAMA_ORIGINS "https://YOUR-APP.vercel.app"`
+3. Allow the page to talk to Ollama (this is the live page address, no trailing slash):
+   - **Windows (PowerShell):** `setx OLLAMA_ORIGINS "https://coding-assistant-taupe.vercel.app"`
+   - **Mac (Terminal):** `launchctl setenv OLLAMA_ORIGINS "https://coding-assistant-taupe.vercel.app"`
    Then quit Ollama completely (tray / menu bar icon) and start it again.
 4. Open the page in **Chrome or Edge**. If the browser asks to allow access to local network devices, click **Allow**. The status line should say "Ollama connected".
 
