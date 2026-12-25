@@ -1,4 +1,5 @@
 {
+  "git": { "deploymentEnabled": { "feedback": false } },
   "headers": [
     {
       "source": "/(.*)",
@@ -17,7 +18,7 @@
         },
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; worker-src blob:; connect-src http://127.0.0.1:11434 http://localhost:11434 https://cdn.jsdelivr.net; img-src data:"
+          "value": "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; worker-src blob:; connect-src 'self' http://127.0.0.1:11434 http://localhost:11434 https://cdn.jsdelivr.net; img-src data:"
         }
       ]
     }

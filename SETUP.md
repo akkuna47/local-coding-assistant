@@ -272,6 +272,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import urllib.request
 from datetime import datetime
 from pathlib import Path
@@ -318,18 +319,23 @@ BLOCK = re.compile(r"```[^\n`]*?filename=([^\s`]+)[^\n`]*\n(.*?)```", re.S)
 def chat(model, messages):
     req = urllib.request.Request(
         OLLAMA,
-        data=json.dumps({"model": model, "messages": messages, "stream": True,
+        data=json.dumps({"model": model, "messages": messages, "stream": True, "keep_alive": "30m",
                          "options": {"temperature": 0.2, "num_ctx": 16384}}).encode(),
         headers={"Content-Type": "application/json"},
     )
     out = []
     thinking = False
+    t0 = time.time()
+    stats = ""
     try:
         with urllib.request.urlopen(req) as r:
             for line in r:
                 if not line.strip():
                     continue
-                msg = json.loads(line).get("message", {})
+                obj = json.loads(line)
+                if obj.get("done") and obj.get("eval_count") and obj.get("eval_duration"):
+                    stats = f", {obj['eval_count'] / (obj['eval_duration'] / 1e9):.1f} tokens/s"
+                msg = obj.get("message", {})
                 if msg.get("thinking"):  # reasoning models stream thoughts separately
                     if not thinking:
                         print("[thinking", end="", flush=True)
@@ -342,9 +348,9 @@ def chat(model, messages):
                 out.append(tok)
                 print(tok, end="", flush=True)
     except KeyboardInterrupt:  # Ctrl+C stops this reply only; closing the connection stops the model
-        print("\n[stopped - keeping what was written so far. Press Ctrl+C at the prompt to quit]")
+        print(f"\n[stopped after {time.time() - t0:.1f} s - keeping what was written so far. Press Ctrl+C at the prompt to quit]")
         return "".join(out) or "(stopped before any output)"
-    print()
+    print(f"\n[finished in {time.time() - t0:.1f} s{stats}]")
     return "".join(out)
 
 

@@ -21,6 +21,19 @@ Safari blocks this kind of local access and is not supported. The Mac steps have
 ## What the page does
 Chat for code requests, **attach or drag-and-drop code files to fix** (up to 2000 lines in total; corrected files come back under the same names), automatic or manual model choice (the model list refreshes when you return to the tab), streaming with a "thinking" indicator, file cards with Copy / Download, Download all as a ZIP, New chat, Stop.
 
+## Chats, timing and feedback
+- **Saved chats** are listed on the left (kept only in this browser; click one to reopen it, x to delete it, "+ New chat" to start fresh).
+- A small ghost typing at a keyboard shows the assistant is working, with a live clock. When a reply ends it shows the total time, the time to first output and tokens per second.
+- **Send feedback** (bottom left) appends one line to `feedbacks.txt` on the `feedback` branch of the GitHub repo. The repo is public, so feedback is publicly readable.
+
+## Speed tips (CPU-only laptops)
+Generation is limited by memory bandwidth, roughly 5 tokens/s for a 7B model; thread tuning made no real difference. What helps: keep models loaded (the page asks Ollama to keep them for 30 minutes), use a smaller model for simple tasks, ask for one file or function at a time, keep chats short (New chat per task), and avoid the large thinking model unless needed (Auto no longer picks it first).
+
+## Enabling feedback (owner only)
+1. Create the branch once: `git push origin main:feedback`.
+2. On GitHub create a fine-grained token limited to this repository with **Contents: Read and write**.
+3. In Vercel, Project, Settings, Environment Variables add `GITHUB_TOKEN` (the token), `GITHUB_REPO` = `akkuna47/local-coding-assistant`, `FEEDBACK_BRANCH` = `feedback`, then redeploy. Until then the Feedback button says it is not configured.
+
 ## Notes on attached files
 Files are read in your browser and sent only to your own Ollama. Big files need a lot of memory and time on a CPU laptop: the model must also write the corrected file back, so 300-500 lines is comfortable and near 2000 lines is slow and may be cut off. The page warns when a reply may not fit.
 
