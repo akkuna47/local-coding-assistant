@@ -393,7 +393,8 @@ async function send() {
     await quietRefresh();
     if (!installed.length) { await checkOllama(); if (!installed.length) throw new Error("Ollama is not ready: see the setup box above."); }
     let model, why;
-    if (modelSel.value === "auto") ({ model, why } = pickModel(instruction, atts.length > 0));
+    // pasted error output must not make a small fix look "complex", so it is left out of routing
+    if (modelSel.value === "auto") ({ model, why } = pickModel(instruction.replace(/<output>[\s\S]*?<\/output>/g, ""), atts.length > 0));
     else { model = modelSel.value; why = "chosen by you"; }
     meta.textContent = "Model: " + model + " (" + why + ")" + (tooBigForReply ? " - large file: the reply may be cut off, a smaller file works better" : "");
     const resp = await fetch(OLLAMA + "/api/chat", { method: "POST", headers: { "Content-Type": "application/json" },
