@@ -34,6 +34,14 @@
   #setup { display:none; max-width:960px; margin:12px auto 0; width:calc(100% - 32px); border:1px solid #5a3b3b; background:#241a1a; border-radius:8px; padding:12px 14px; }
   #setup h2 { margin:0 0 6px; font-size:15px; } #setup p { margin:6px 0; color:var(--dim); }
   #setup pre { margin:4px 0 10px; padding:8px 10px; background:#0f1115; border:1px solid var(--line); border-radius:6px; overflow:auto; font:13px ui-monospace,Consolas,monospace; color:var(--fg); }
+  #chips { max-width:960px; margin:0 auto 8px; display:flex; flex-wrap:wrap; gap:6px; }
+  #chips:empty { display:none; }
+  .chip { display:inline-flex; gap:6px; align-items:center; background:#1d2330; border:1px solid var(--line); border-radius:999px; padding:2px 6px 2px 10px; font-size:12px; font-family:ui-monospace,Consolas,monospace; }
+  .chip button { padding:0 6px; border:0; background:transparent; color:var(--dim); font-size:14px; line-height:1.4; }
+  #note { max-width:960px; margin:0 auto 6px; font-size:12px; color:var(--dim); min-height:0; }
+  #note.bad { color:#ff8a8a; }
+  #note:empty { display:none; }
+  body.drag::after { content:"Drop code files to attach"; position:fixed; inset:0; background:rgba(15,17,21,.88); border:2px dashed var(--accent); color:var(--accent); display:flex; align-items:center; justify-content:center; font-size:22px; z-index:10; pointer-events:none; }
 </style>
 </head>
 <body>
@@ -47,12 +55,16 @@
 <div id="setup"></div>
 <div id="log"></div>
 <footer>
+  <div id="chips"></div>
+  <div id="note"></div>
   <div class="row">
-    <textarea id="input" placeholder="Describe what you want built. Ctrl+Enter to send."></textarea>
+    <textarea id="input" placeholder="Describe what you want built, or attach/drop code files to fix. Ctrl+Enter to send."></textarea>
+    <input type="file" id="files" multiple hidden>
+    <button id="attach" title="Attach code files (or drag and drop them anywhere on the page)">Attach</button>
     <button id="send" class="primary">Send</button>
     <button id="stop" disabled>Stop</button>
   </div>
-  <div class="hint">Runs on the models installed on your own computer; your prompts never leave it. Longer chats get slower: use "New chat" for each new task. Review all code before using it.</div>
+  <div class="hint">Runs on the models installed on your own computer; your prompts never leave it. Longer chats get slower: use "New chat" for each new task. Files you attach are read in your browser and sent only to your own Ollama (max 2000 lines in total). Review all code before using it.</div>
 </footer>
 <script>
 const $ = id => document.getElementById(id);
@@ -60,7 +72,11 @@ const log = $("log"), input = $("input"), sendBtn = $("send"), stopBtn = $("stop
 let history = [], ctrl = null;
 
 const OLLAMA = "http://127.0.0.1:11434";
-const NUM_CTX = 8192;
+const MAX_LINES = 2000;          // total attached lines per message
+const MAX_FILE_BYTES = 500000;   // one file
+const CTX_STEPS = [8192, 16384, 32768];  // context grows with the task; 32768 is the cap
+const estTokens = n => Math.ceil(n / 3.5);   // n = characters (rough, code is dense)
+let attachments = [];
 const SYSTEM = `You are an expert software engineer. Write complete, working, runnable code.
 Rules:
 - Put EVERY file in its own fenced code block whose info string is: <language> filename=<relative/path>
@@ -71,7 +87,8 @@ Rules:
 - Always output full file contents, never snippets or '...' placeholders.
 - Briefly explain (2-4 lines) before the code. Include a requirements.txt if third-party packages are needed.
 - When asked for unit tests, write them in test_*.py files and prefer the standard unittest module.
-- When asked to fix an error, return the corrected full files.`;
+- When asked to fix an error, return the corrected full files.
+- Attached files appear as <file name="NAME">...</file>. To fix or change one, return the corrected FULL file in a code block with filename=NAME, using exactly the same name. Never rename files and never use <file> tags in your answer.`;
 
 // Auto routing: complex work -> bigger model, quick work -> faster model.
 const HEAVY_PREFS = ["inkling-2-mini", "qwen2.5-coder:14b", "qwen2.5-coder", "deepseek-coder:6.7b"];
@@ -79,8 +96,8 @@ const QUICK_PREFS = ["qwen2.5-coder", "deepseek-coder:6.7b", "inkling-2-mini"];
 const HEAVY = /refactor|architect|multi[- ]?file|multiple files|application|full app|project|framework|debug|bug|race condition|optimi[sz]e|security|review|algorithm|design|\bui\b|dashboard|rest api|database|migrate|integrate|complex|unit tests?/i;
 let installed = [];
 
-function pickModel(task) {
-  const heavy = task.length > 400 || HEAVY.test(task);
+function pickModel(task, hasFiles) {
+  const heavy = hasFiles || task.length > 400 || HEAVY.test(task);
   for (const pref of heavy ? HEAVY_PREFS : QUICK_PREFS)
     for (const n of installed) if (n.startsWith(pref)) return { model: n, why: heavy ? "complex task" : "quick task" };
   return { model: installed[0], why: "only model available" };
@@ -106,14 +123,28 @@ function showSetup(running) {
   box.style.display = "block";
 }
 
+function applyModels(names) {
+  const prev = modelSel.value; installed = names;
+  while (modelSel.options.length > 1) modelSel.remove(1);
+  names.forEach(m => { const o = document.createElement("option"); o.value = o.textContent = m; modelSel.appendChild(o); });
+  modelSel.value = names.includes(prev) ? prev : "auto";   // a deleted model falls back to Auto
+  if (names.length) { const st = $("status"); st.className = "ok";
+    st.textContent = "Ollama connected: " + names.length + " model" + (names.length > 1 ? "s" : ""); }
+}
+async function quietRefresh() {   // picks up newly pulled / deleted models without a page reload
+  try {
+    const d = await (await fetch(OLLAMA + "/api/tags")).json();
+    const names = (d.models || []).map(m => m.name).filter(n => !n.includes("embed"));
+    if (names.length) { applyModels(names); $("setup").style.display = "none"; }
+  } catch {}
+}
+
 async function checkOllama() {
   const st = $("status"); st.className = ""; st.textContent = "Checking Ollama...";
   try {
     const r = await fetch(OLLAMA + "/api/tags");
     const d = await r.json();
-    installed = (d.models || []).map(m => m.name).filter(n => !n.includes("embed"));
-    while (modelSel.options.length > 1) modelSel.remove(1);
-    installed.forEach(m => { const o = document.createElement("option"); o.value = o.textContent = m; modelSel.appendChild(o); });
+    applyModels((d.models || []).map(m => m.name).filter(n => !n.includes("embed")));
     if (!installed.length) {
       st.textContent = "Ollama found, but no model installed"; st.className = "bad";
       const box = $("setup"); box.replaceChildren(el("h2", null, "No model installed"),
@@ -122,7 +153,6 @@ async function checkOllama() {
       return;
     }
     $("setup").style.display = "none"; st.className = "ok";
-    st.textContent = "Ollama connected: " + installed.length + " model" + (installed.length > 1 ? "s" : "");
   } catch (e) {
     let running = false;
     try { await fetch(OLLAMA + "/", { mode: "no-cors" }); running = true; } catch {}
@@ -178,23 +208,76 @@ function addMsg(role) {
   const body = el("div", "body"); wrap.appendChild(body); log.appendChild(wrap); log.scrollTop = log.scrollHeight; return { wrap, body };
 }
 
+/* ---- attach / drag and drop ---- */
+let noteTimer = null;
+function setNote(msg, bad) { const n = $("note"); n.textContent = msg; n.className = bad ? "bad" : ""; clearTimeout(noteTimer); if (msg) noteTimer = setTimeout(() => { n.textContent = ""; }, 8000); }
+const lineCount = t => t.split("\n").length;
+const totalLines = () => attachments.reduce((a, f) => a + f.lines, 0);
+function renderChips() {
+  const box = $("chips"); box.replaceChildren();
+  attachments.forEach((f, i) => {
+    const c = el("span", "chip", f.name + " (" + f.lines + " lines)");
+    const x = el("button", null, "\u00d7"); x.title = "Remove"; x.onclick = () => { attachments.splice(i, 1); renderChips(); };
+    c.appendChild(x); box.appendChild(c);
+  });
+}
+async function addFiles(list) {
+  const msgs = [];
+  for (const f of list) {
+    if (f.size > MAX_FILE_BYTES) { msgs.push(f.name + ": too large (max " + Math.round(MAX_FILE_BYTES / 1000) + " KB)"); continue; }
+    let text; try { text = await f.text(); } catch { msgs.push(f.name + ": could not be read"); continue; }
+    if (text.includes("\u0000")) { msgs.push(f.name + ": not a text file"); continue; }
+    const lines = lineCount(text), name = f.name.replace(/[^\w.\-]/g, "_");
+    const others = attachments.filter(a => a.name !== name).reduce((a, x) => a + x.lines, 0);
+    if (others + lines > MAX_LINES) { msgs.push(f.name + ": would exceed " + MAX_LINES + " lines in total"); continue; }
+    attachments = attachments.filter(a => a.name !== name);   // same name replaces the old one
+    attachments.push({ name, content: text, lines });
+  }
+  renderChips();
+  if (msgs.length) setNote("Not attached: " + msgs.join("; "), true);
+  else if (list.length) setNote(attachments.length + " file(s) attached, " + totalLines() + " of " + MAX_LINES + " lines. Say what to fix, then Send.");
+}
+$("attach").onclick = () => $("files").click();
+$("files").onchange = e => { addFiles([...e.target.files]); e.target.value = ""; };
+let dragDepth = 0;
+const hasFiles = e => e.dataTransfer && [...(e.dataTransfer.types || [])].includes("Files");
+addEventListener("dragenter", e => { if (hasFiles(e)) { e.preventDefault(); dragDepth++; document.body.classList.add("drag"); } });
+addEventListener("dragover", e => { if (hasFiles(e)) e.preventDefault(); });
+addEventListener("dragleave", e => { if (hasFiles(e) && --dragDepth <= 0) { dragDepth = 0; document.body.classList.remove("drag"); } });
+addEventListener("drop", e => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth = 0; document.body.classList.remove("drag"); addFiles([...e.dataTransfer.files]); });
+addEventListener("focus", () => { if (!ctrl) quietRefresh(); });
+
 async function send() {
-  const text = input.value.trim(); if (!text || ctrl) return;
-  input.value = ""; history.push({ role: "user", content: text });
-  addMsg("user").body.textContent = text;
+  const text = input.value.trim(); if ((!text && !attachments.length) || ctrl) return;
+  const instruction = text || "Review the attached file(s), find and fix any bugs, and return the corrected full files.";
+  const atts = attachments;
+  const attachedChars = atts.reduce((a, f) => a + f.content.length, 0);
+  const content = instruction + atts.map(f => '\n\n<file name="' + f.name + '">\n' + f.content + "\n</file>").join("");
+  // context budget: everything sent + room for the reply (a corrected file is about as long as the original)
+  const inTok = estTokens(SYSTEM.length + history.reduce((a, m) => a + m.content.length, 0) + content.length);
+  const need = inTok + Math.max(4096, Math.round(estTokens(attachedChars) * 1.1));
+  const maxCtx = CTX_STEPS[CTX_STEPS.length - 1];
+  if (inTok > maxCtx - 1024) { setNote("This chat plus the attached files is too long for the model's memory. Click New chat, or attach fewer or smaller files.", true); return; }
+  const numCtx = CTX_STEPS.find(c => need <= c) || maxCtx;
+  const tooBigForReply = need > maxCtx;
+  input.value = ""; attachments = []; renderChips(); setNote("");
+  history.push({ role: "user", content });
+  const ub = addMsg("user").body; ub.textContent = instruction;
+  atts.forEach(f => ub.appendChild(el("div", "meta", "\ud83d\udcce " + f.name + " (" + f.lines + " lines)")));
   const a = addMsg("assistant"), meta = el("div", "meta", "Waiting for the model (it may need to load first)..."); a.wrap.appendChild(meta);
   const live = el("div", "text"); a.body.appendChild(live);
   ctrl = new AbortController(); sendBtn.disabled = true; stopBtn.disabled = false;
   let full = "", thinking = 0;
   try {
+    await quietRefresh();
     if (!installed.length) { await checkOllama(); if (!installed.length) throw new Error("Ollama is not ready: see the setup box above."); }
     let model, why;
-    if (modelSel.value === "auto") ({ model, why } = pickModel(text));
+    if (modelSel.value === "auto") ({ model, why } = pickModel(instruction, atts.length > 0));
     else { model = modelSel.value; why = "chosen by you"; }
-    meta.textContent = "Model: " + model + " (" + why + ")";
+    meta.textContent = "Model: " + model + " (" + why + ")" + (tooBigForReply ? " - large file: the reply may be cut off, a smaller file works better" : "");
     const resp = await fetch(OLLAMA + "/api/chat", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ model, stream: true, messages: [{ role: "system", content: SYSTEM }, ...history],
-        options: { temperature: 0.2, num_ctx: NUM_CTX } }), signal: ctrl.signal });
+        options: { temperature: 0.2, num_ctx: numCtx } }), signal: ctrl.signal });
     if (!resp.ok) { let e = {}; try { e = await resp.json(); } catch {} throw new Error(e.error || ("HTTP " + resp.status)); }
     const rd = resp.body.getReader(), dec = new TextDecoder(); let buf = "";
     for (;;) {
