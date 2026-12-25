@@ -14,6 +14,7 @@
   button:hover { border-color:var(--accent); }
   button.primary { background:var(--accent); color:#0b1020; border-color:var(--accent); font-weight:600; }
   button:disabled { opacity:.5; cursor:not-allowed; }
+  #stop:not(:disabled) { background:#d64545; border-color:#d64545; color:#fff; font-weight:600; }
   #log { flex:1; overflow:auto; padding:16px; max-width:960px; width:100%; margin:0 auto; }
   .msg { margin:0 0 18px; }
   .who { color:var(--dim); font-size:12px; text-transform:uppercase; letter-spacing:.05em; margin-bottom:4px; }
@@ -387,7 +388,7 @@ async function send() {
   atts.forEach(f => ub.appendChild(el("div", "meta", "\ud83d\udcce " + f.name + " (" + f.lines + " lines)")));
   const a = addMsg("assistant"), meta = el("div", "meta", "Waiting for the model (it may need to load first)..."); a.wrap.appendChild(meta);
   const live = el("div", "text"); a.body.appendChild(live);
-  ctrl = new AbortController(); sendBtn.disabled = true; stopBtn.disabled = false;
+  ctrl = new AbortController(); sendBtn.disabled = true; stopBtn.disabled = false; stopBtn.textContent = "\u25A0 Stop (Esc)";
   let full = "", thinking = 0;
   try {
     await quietRefresh();
@@ -416,11 +417,12 @@ async function send() {
     }
     history.push({ role: "assistant", content: full }); renderReply(a.body, full);
   } catch (e) {
-    if (e.name === "AbortError") { meta.textContent += " - stopped"; if (full) history.push({ role: "assistant", content: full }); else history.pop(); }
+    if (e.name === "AbortError") { meta.textContent += " - stopped"; if (full) { history.push({ role: "assistant", content: full }); renderReply(a.body, full); } else history.pop(); }
     else { history.pop(); a.body.appendChild(el("div", "err", "Error: " + e.message)); }
-  } finally { ctrl = null; sendBtn.disabled = false; stopBtn.disabled = true; log.scrollTop = log.scrollHeight; }
+  } finally { ctrl = null; sendBtn.disabled = false; stopBtn.disabled = true; stopBtn.textContent = "Stop"; log.scrollTop = log.scrollHeight; }
 }
 sendBtn.onclick = send; stopBtn.onclick = () => ctrl && ctrl.abort();
+addEventListener("keydown", e => { if (e.key === "Escape" && ctrl) { e.preventDefault(); ctrl.abort(); } });
 $("newchat").onclick = () => { if (ctrl) ctrl.abort(); history = []; workspace = {}; log.replaceChildren(); input.focus(); };
 checkOllama();
 input.addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } });

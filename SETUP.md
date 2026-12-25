@@ -324,22 +324,26 @@ def chat(model, messages):
     )
     out = []
     thinking = False
-    with urllib.request.urlopen(req) as r:
-        for line in r:
-            if not line.strip():
-                continue
-            msg = json.loads(line).get("message", {})
-            if msg.get("thinking"):  # reasoning models stream thoughts separately
-                if not thinking:
-                    print("[thinking", end="", flush=True)
-                    thinking = True
-                print(".", end="", flush=True)
-            tok = msg.get("content", "")
-            if tok and thinking:
-                print("]\n", end="")
-                thinking = False
-            out.append(tok)
-            print(tok, end="", flush=True)
+    try:
+        with urllib.request.urlopen(req) as r:
+            for line in r:
+                if not line.strip():
+                    continue
+                msg = json.loads(line).get("message", {})
+                if msg.get("thinking"):  # reasoning models stream thoughts separately
+                    if not thinking:
+                        print("[thinking", end="", flush=True)
+                        thinking = True
+                    print(".", end="", flush=True)
+                tok = msg.get("content", "")
+                if tok and thinking:
+                    print("]\n", end="")
+                    thinking = False
+                out.append(tok)
+                print(tok, end="", flush=True)
+    except KeyboardInterrupt:  # Ctrl+C stops this reply only; closing the connection stops the model
+        print("\n[stopped - keeping what was written so far. Press Ctrl+C at the prompt to quit]")
+        return "".join(out) or "(stopped before any output)"
     print()
     return "".join(out)
 
