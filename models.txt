@@ -1,0 +1,6 @@
+# One model per line:  tier  name  approx-disk  note
+# tiers: core = install for everyone, optional = harder tasks / more RAM
+core      qwen2.5-coder:7b        4.7GB   Daily coding model. Runs on 8GB+ RAM (16GB comfortable).
+optional  qwen2.5-coder:14b       9GB     Better quality for harder tasks. Needs 16GB+ RAM.
+optional  deepseek-coder:6.7b     3.8GB   Alternative quick coder.
+optional  inkling-2-mini          19GB    Large reasoning model, 1M context. Needs 24GB+ RAM, slow on CPU.

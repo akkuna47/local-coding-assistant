@@ -1,0 +1,15 @@
+# secrets and keys: never commit
+*.key
+*.pem
+id_*
+oci_coder*
+.env
+.env.*
+# generated
+__pycache__/
+*.pyc
+.venv/
+node_modules/
+.vercel/
+retry.log
+*.log
