@@ -42,6 +42,11 @@
   #note.bad { color:#ff8a8a; }
   #note:empty { display:none; }
   body.drag::after { content:"Drop code files to attach"; position:fixed; inset:0; background:rgba(15,17,21,.88); border:2px dashed var(--accent); color:var(--accent); display:flex; align-items:center; justify-content:center; font-size:22px; z-index:10; pointer-events:none; }
+  .runout { border-top:1px solid var(--line); padding:8px 10px; background:#12151b; }
+  .runout .st { font-size:12px; color:var(--dim); margin-bottom:4px; }
+  .runout .st.ok { color:#7ee787; } .runout .st.bad { color:#ff8a8a; }
+  .runout pre { margin:0 0 6px; padding:8px 10px; background:#0b0d11; border:1px solid var(--line); border-radius:6px; max-height:300px; overflow:auto; font:12.5px/1.45 ui-monospace,Consolas,monospace; white-space:pre-wrap; }
+  .actions { display:flex; gap:8px; flex-wrap:wrap; margin:8px 0; }
 </style>
 </head>
 <body>
@@ -161,7 +166,113 @@ async function checkOllama() {
 }
 
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+const isTestFile = n => /^test.*\.py$|_test\.py$/i.test(n);
 function baseName(p) { return p.split(/[\\/]/).pop().replace(/[^\w.\-]/g, "_") || "file.txt"; }
+
+/* ---- run Python in the browser (Pyodide in a Web Worker: sandboxed, killable) ---- */
+const PYODIDE_URL = "https://cdn.jsdelivr.net/pyodide/v0.29.5/full/pyodide.js";
+function workerMain() {
+  let py = null;
+  const post = (type, extra) => self.postMessage(Object.assign({ type }, extra));
+  const RUNNER = [
+    "import os, sys, shutil, runpy, unittest, traceback",
+    "def _reset():",
+    "    for m in list(sys.modules):",
+    "        f = getattr(sys.modules[m], '__file__', None)",
+    "        if isinstance(f, str) and f.startswith('/work/'): del sys.modules[m]",
+    "    os.chdir('/'); os.makedirs('/work', exist_ok=True)",
+    "    for n in os.listdir('/work'):",
+    "        q = '/work/' + n",
+    "        shutil.rmtree(q, ignore_errors=True) if os.path.isdir(q) else os.remove(q)",
+    "    os.chdir('/work')",
+    "    if '/work' not in sys.path: sys.path.insert(0, '/work')",
+    "def _run(mode, target):",
+    "    try:",
+    "        if mode == 'tests':",
+    "            suite = unittest.TestLoader().discover('/work', pattern='test*.py', top_level_dir='/work')",
+    "            if suite.countTestCases() == 0:",
+    "                print('No unittest tests found (looking for test*.py files). pytest-style tests are not supported here: ask for unittest.'); return False",
+    "            return unittest.TextTestRunner(stream=sys.stdout, verbosity=2).run(suite).wasSuccessful()",
+    "        runpy.run_path('/work/' + target, run_name='__main__'); return True",
+    "    except SystemExit as e:",
+    "        return e.code in (None, 0)",
+    "    except BaseException:",
+    "        traceback.print_exc(); return False"
+  ].join("\n");
+  self.onmessage = async (e) => {
+    const { files, mode, target } = e.data;
+    try {
+      if (!py) {
+        post("status", { msg: "Loading Python in your browser (first run downloads about 10 MB)..." });
+        importScripts(PYODIDE_URL_PLACEHOLDER);
+        py = await loadPyodide();
+        py.setStdout({ batched: t => post("out", { text: t + "\n" }) });
+        py.setStderr({ batched: t => post("out", { text: t + "\n" }) });
+        py.setStdin({ stdin: () => null });
+        py.runPython(RUNNER);
+      }
+      py.globals.get("_reset")();
+      for (const [n, c] of Object.entries(files)) py.FS.writeFile("/work/" + n, c);
+      post("status", { msg: "Checking packages..." });
+      try { await py.loadPackagesFromImports(Object.values(files).join("\n")); }
+      catch (err) { post("out", { text: "(could not load a package: " + err.message + ")\n" }); }
+      post("started", {});
+      const ok = py.globals.get("_run")(mode, target || "");
+      post("done", { ok: !!ok });
+    } catch (err) { post("done", { ok: false, error: String((err && err.message) || err) }); }
+  };
+}
+let worker = null, runBusy = false;
+function getWorker() {
+  if (!worker) {
+    const src = "(" + workerMain.toString().replace("PYODIDE_URL_PLACEHOLDER", JSON.stringify(PYODIDE_URL)) + ")()";
+    worker = new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" })));
+  }
+  return worker;
+}
+function runPython(files, mode, target, outEl, statusEl) {
+  return new Promise(resolve => {
+    const w = getWorker(); let text = "", timer = null, finished = false;
+    const finish = r => { if (finished) return; finished = true; clearTimeout(timer); resolve(r); };
+    const kill = why => { w.terminate(); worker = null; finish({ ok: false, text: text + "\n[" + why + "]" }); };
+    timer = setTimeout(() => kill("Stopped: Python took too long to load. Check your internet connection and try again."), 180000);
+    w.onmessage = ev => {
+      const m = ev.data;
+      if (m.type === "status") statusEl.textContent = m.msg;
+      else if (m.type === "started") { statusEl.textContent = "Running..."; clearTimeout(timer); timer = setTimeout(() => kill("Stopped: ran longer than 30 seconds (infinite loop, or waiting for input?)"), 30000); }
+      else if (m.type === "out") { text += m.text; outEl.textContent = text; outEl.scrollTop = outEl.scrollHeight; }
+      else if (m.type === "done") finish({ ok: m.ok, text: m.error ? text + "\n[Internal error: " + m.error + "]" : text });
+    };
+    w.onerror = ev => { worker = null; finish({ ok: false, text: text + "\n[Python could not start: " + (ev.message || "blocked or offline") + "]" }); };
+    w.postMessage({ files, mode, target });
+  });
+}
+let workspace = {};   // every file seen in this chat (attached or written by the assistant): what runs use
+function makePanel(parent) {
+  const panel = el("div", "runout"), st = el("div", "st"), out = el("pre"), act = el("div", "actions");
+  panel.append(st, out, act); panel.style.display = "none"; parent.appendChild(panel);
+  return { panel, st, out, act };
+}
+async function doRun(P, mode, target) {
+  if (runBusy) { setNote("Another run is still in progress."); return; }
+  runBusy = true; P.panel.style.display = "block"; P.out.textContent = ""; P.act.replaceChildren();
+  P.st.className = "st"; P.st.textContent = "Starting...";
+  const r = await runPython({ ...workspace }, mode, target, P.out, P.st);
+  runBusy = false;
+  P.out.textContent = r.text.trim() || "(no output)";
+  P.st.className = "st " + (r.ok ? "ok" : "bad");
+  P.st.textContent = r.ok ? (mode === "tests" ? "All tests passed" : "Finished without errors") : (mode === "tests" ? "Tests failed" : "Failed");
+  if (!r.ok) {
+    const fix = el("button", "primary", "Ask assistant to fix this");
+    fix.onclick = () => {
+      if (ctrl) { setNote("Wait for the current reply to finish first."); return; }
+      const t = r.text.trim(); const tail = t.length > 4000 ? "...\n" + t.slice(-4000) : t;
+      input.value = "Running this code in a Python sandbox gave the output below. Fix the problem and return the corrected full files.\n\n<output>\n" + tail + "\n</output>";
+      send();
+    };
+    P.act.appendChild(fix);
+  }
+}
 
 /* ---- minimal ZIP (stored, no compression) so several files download as one ---- */
 const CRC = (() => { const t = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
@@ -196,10 +307,19 @@ function renderReply(box, text) {
     bar.appendChild(el("span", null, fn || (m[1].trim() || "code")));
     const copy = el("button", null, "Copy"); copy.onclick = () => { navigator.clipboard.writeText(m2); copy.textContent = "Copied"; setTimeout(() => copy.textContent = "Copy", 1200); };
     const m2 = m[2]; bar.appendChild(copy);
-    if (fn) { files.push({ name: baseName(fn), content: m2 }); const dl = el("button", null, "Download"); dl.onclick = () => download(baseName(fn), new Blob([m2], { type: "text/plain" })); bar.appendChild(dl); }
-    card.appendChild(bar); card.appendChild(el("pre", null, m2)); box.appendChild(card);
+    if (fn) { files.push({ name: baseName(fn), content: m2 }); workspace[baseName(fn)] = m2; const dl = el("button", null, "Download"); dl.onclick = () => download(baseName(fn), new Blob([m2], { type: "text/plain" })); bar.appendChild(dl); }
+    card.appendChild(bar); card.appendChild(el("pre", null, m2));
+    if (fn && /\.py$/i.test(fn) && !isTestFile(baseName(fn))) {
+      const P = makePanel(card), name = baseName(fn), runBtn = el("button", null, "Run");
+      runBtn.title = "Run this Python file in your browser (sandboxed)"; runBtn.onclick = () => doRun(P, "run", name); bar.insertBefore(runBtn, copy);
+    }
+    box.appendChild(card);
   }
   addText(text.slice(last));
+  if (files.some(f => isTestFile(f.name))) {
+    const act = el("div", "actions"), tb = el("button", "primary", "Run tests"); tb.title = "Run the unittest tests in your browser (sandboxed)";
+    const P = makePanel(box); tb.onclick = () => doRun(P, "tests", ""); act.appendChild(tb); box.insertBefore(act, P.panel);
+  }
   if (files.length > 1) { const z = el("button", "primary", "Download all (" + files.length + " files, .zip)"); z.onclick = () => download("project.zip", makeZip(files)); box.appendChild(z); }
 }
 
@@ -261,6 +381,7 @@ async function send() {
   const numCtx = CTX_STEPS.find(c => need <= c) || maxCtx;
   const tooBigForReply = need > maxCtx;
   input.value = ""; attachments = []; renderChips(); setNote("");
+  atts.forEach(f => { workspace[f.name] = f.content; });
   history.push({ role: "user", content });
   const ub = addMsg("user").body; ub.textContent = instruction;
   atts.forEach(f => ub.appendChild(el("div", "meta", "\ud83d\udcce " + f.name + " (" + f.lines + " lines)")));
@@ -299,7 +420,7 @@ async function send() {
   } finally { ctrl = null; sendBtn.disabled = false; stopBtn.disabled = true; log.scrollTop = log.scrollHeight; }
 }
 sendBtn.onclick = send; stopBtn.onclick = () => ctrl && ctrl.abort();
-$("newchat").onclick = () => { if (ctrl) ctrl.abort(); history = []; log.replaceChildren(); input.focus(); };
+$("newchat").onclick = () => { if (ctrl) ctrl.abort(); history = []; workspace = {}; log.replaceChildren(); input.focus(); };
 checkOllama();
 input.addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } });
 </script>

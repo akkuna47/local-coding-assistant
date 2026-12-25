@@ -4,7 +4,7 @@ A free coding assistant that runs on your own computer with [Ollama](https://oll
 
 | Part | What it is | Best for |
 |---|---|---|
-| **Web page** (`web/`) | A static chat page (hosted on Vercel) that talks to the Ollama on *your* laptop. Prompts never leave your machine. | Quick chat, download generated files |
+| **Web page** (`web/`) | A static chat page (hosted on Vercel) that talks to the Ollama on *your* laptop. Prompts never leave your machine. | Quick chat, fix attached files, run Python and unittest tests in the browser, download results |
 | **CLI agent** (`coder.py`) | Python script (standard library only). Writes code, saves files, opens them in VS Code, writes tests and auto-fixes failures (`/test`). | Full workflow, fully offline |
 
 **Live web page:** https://coding-assistant-taupe.vercel.app (needs Ollama on your own laptop, see below)

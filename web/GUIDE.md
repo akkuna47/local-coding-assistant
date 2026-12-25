@@ -24,8 +24,18 @@ Chat for code requests, **attach or drag-and-drop code files to fix** (up to 200
 ## Notes on attached files
 Files are read in your browser and sent only to your own Ollama. Big files need a lot of memory and time on a CPU laptop: the model must also write the corrected file back, so 300-500 lines is comfortable and near 2000 lines is slow and may be cut off. The page warns when a reply may not fit.
 
-## What it cannot do (use the command-line tool `coder.py` instead)
-Run code or tests, auto-fix failing tests, open files in VS Code. A browser cannot do these.
+## Running Python and tests in the page
+Python files in a reply get a **Run** button, and replies that include `test_*.py` files get **Run tests** (unittest). If something fails, **Ask assistant to fix this** sends the error output back and you get corrected files.
+
+How it works: the page downloads Python (Pyodide, about 10 MB, from the jsDelivr CDN, only the first time) and runs your code inside a sandboxed Web Worker in your browser. Your code is not sent anywhere. Limits:
+- Python only. A run is stopped after 30 seconds. `input()` is not available (it ends with an EOFError).
+- No network, no web servers (Flask and similar cannot run), no GUI windows, and files are temporary.
+- Only packages that ship with Pyodide (numpy, pandas and others) load automatically; other `pip` packages do not.
+- Only `unittest` tests are supported, not pytest.
+- It uses every file seen in the chat (attached ones and the assistant's), so tests can import your attached code.
+
+## What still needs the command-line tool (`coder.py`)
+Running other languages, running with real packages or a real network, opening files in VS Code, and the fully automatic test-and-fix loop (`/test`).
 
 ## Deploying to Vercel (owner only)
 The `web` folder is the whole site (`index.html`, `vercel.json`). Deploy it as a static project with no build step. `vercel.json` adds security headers and limits the page to connecting only to local Ollama. Vercel's free Hobby plan is for non-commercial use: check Vercel's terms before company-wide use, or host the same folder on GitHub Pages or Cloudflare Pages.
