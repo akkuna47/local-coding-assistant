@@ -154,7 +154,7 @@ Rules:
 // Auto routing: complex work -> bigger model, quick work -> faster model.
 // the big thinking model is very slow on a laptop CPU, so Auto only uses it as a last resort (pick it by hand when you want it)
 const HEAVY_PREFS = ["qwen2.5-coder:14b", "qwen2.5-coder", "deepseek-coder:6.7b", "inkling-2-mini"];
-const QUICK_PREFS = ["qwen2.5-coder", "deepseek-coder:6.7b", "inkling-2-mini"];
+const QUICK_PREFS = ["qwen2.5-coder:3b", "qwen2.5-coder", "deepseek-coder:6.7b", "inkling-2-mini"];
 const HEAVY = /refactor|architect|multi[- ]?file|multiple files|application|full app|project|framework|debug|bug|race condition|optimi[sz]e|security|review|algorithm|design|\bui\b|dashboard|rest api|database|migrate|integrate|complex|unit tests?/i;
 let installed = [];
 
